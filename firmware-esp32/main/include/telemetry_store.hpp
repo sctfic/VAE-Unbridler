@@ -14,6 +14,8 @@ class TelemetryStore {
     void update_motor(uint32_t interval_us, uint16_t speed_centi_kmh, bool simulated);
     void record_emitted_pulse();
     void record_emitted_pulse_from_isr();
+    void record_wheel_edge_from_isr(int64_t timestamp_us);
+    void wheel_task_heartbeat(int64_t timestamp_us);
     TelemetrySnapshot snapshot() const;
 
   private:

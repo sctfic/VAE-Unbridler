@@ -12,6 +12,7 @@ firmware-esp32/sdkconfig
 
 # Local setup downloads
 tools/.downloads/
+tools/__pycache__/
 
 # IDEs
 .idea/

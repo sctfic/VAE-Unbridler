@@ -19,21 +19,27 @@ import com.alban.ebike.bluetooth.BikeGattClient
 import com.alban.ebike.data.BikeSettingsStore
 import com.alban.ebike.data.RideStateStore
 import com.alban.ebike.location.RideLocationEngine
+import com.alban.ebike.firmware.FirmwareUpdater
+import com.alban.ebike.firmware.FirmwareUpdateStore
+import com.alban.ebike.firmware.UpdatePhase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.sample
 import androidx.core.content.ContextCompat
 import android.Manifest
 
+@OptIn(kotlinx.coroutines.FlowPreview::class)
 class RideService : Service() {
     private val serviceJob = SupervisorJob()
     private val serviceScope = CoroutineScope(serviceJob + Dispatchers.IO)
     private lateinit var gattClient: BikeGattClient
     private lateinit var locationEngine: RideLocationEngine
     private lateinit var settings: BikeSettingsStore
+    private lateinit var firmwareUpdater: FirmwareUpdater
     private lateinit var wakeLock: PowerManager.WakeLock
     private var notificationStarted = false
     private var dashboardOpenedForConnection = false
@@ -56,20 +62,36 @@ class RideService : Service() {
                 if (associationPending) return@BikeGattClient
                 RideStateStore.setBluetoothReady(true)
                 acquireWakeLock()
-                serviceScope.launch { gattClient.setWheelCircumference(settings.circumferenceMm.first()) }
+                if (!FirmwareUpdateStore.state.value.busy) serviceScope.launch {
+                    gattClient.setWheelCircumference(settings.circumferenceMm.first())
+                }
+                firmwareUpdater.connected()
                 updateNotification(statusMessage())
                 openDashboard()
             },
             onTelemetry = RideStateStore::ingestTelemetry,
             onStatus = RideStateStore::setBluetoothStatus,
+            onFirmwareInfo = FirmwareUpdateStore::info,
             onDisconnected = {
                 BikeArrivalNotification.dismiss(this)
                 RideStateStore.setBluetoothReady(false)
-                if (!locationStarted) releaseWakeLock()
+                if (!locationStarted && !FirmwareUpdateStore.state.value.busy) releaseWakeLock()
                 dashboardOpenedForConnection = false
                 updateNotification(statusMessage())
             },
         )
+        if (FirmwareUpdateStore.state.value.busy) FirmwareUpdateStore.update {
+            it.copy(phase = UpdatePhase.ERROR, detail = "Service redémarré : vérifiez la version de l’ESP32 avant de réessayer.")
+        }
+        firmwareUpdater = FirmwareUpdater(serviceScope, gattClient, cacheDir)
+        serviceScope.launch {
+            FirmwareUpdateStore.state.sample(500).collect { state ->
+                if (state.busy) {
+                    acquireWakeLock()
+                    updateNotification("Ne pas utiliser le VAE · ${state.detail}")
+                } else updateNotification(statusMessage())
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -83,6 +105,7 @@ class RideService : Service() {
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_ASSOCIATE) {
+            if (FirmwareUpdateStore.state.value.busy) return START_STICKY
             associationPending = true
             // The single-connection peripheral must advertise for Android's
             // association picker; release our direct GATT connection first.
@@ -104,12 +127,16 @@ class RideService : Service() {
         }
         updateNotification(statusMessage())
         when (intent?.action) {
+            ACTION_INSTALL_FIRMWARE -> firmwareUpdater.install()
+            ACTION_CHECK_FIRMWARE -> firmwareUpdater.check(force = true)
             ACTION_SET_CIRCUMFERENCE -> {
+                if (FirmwareUpdateStore.state.value.busy) return START_STICKY
                 intent.getIntExtra(EXTRA_CIRCUMFERENCE_MM, -1)
                     .takeIf { it in 1000..4000 }
                     ?.let { gattClient.setWheelCircumference(it) }
             }
             ACTION_TOGGLE_MODE -> {
+                if (FirmwareUpdateStore.state.value.busy) return START_STICKY
                 val state = RideStateStore.state.value
                 if (state.bluetoothReady && state.modeSupported) serviceScope.launch {
                     gattClient.setWheelCircumference(settings.circumferenceMm.first(), !state.speedMode)
@@ -122,7 +149,7 @@ class RideService : Service() {
 
     override fun onDestroy() {
         BikeArrivalNotification.dismiss(this)
-        gattClient.stop()
+        gattClient.close()
         locationEngine.stop()
         RideStateStore.setBluetoothReady(false)
         RideStateStore.setBluetoothStatus("Service arrêté")
@@ -175,6 +202,7 @@ class RideService : Service() {
             ),
         )
         .setOngoing(true)
+        .setOnlyAlertOnce(true)
         .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Arrêter", PendingIntent.getService(
             this, 1, Intent(this, RideService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
@@ -211,6 +239,18 @@ class RideService : Service() {
     }
 
     companion object {
+        private const val ACTION_INSTALL_FIRMWARE = "com.alban.ebike.INSTALL_FIRMWARE"
+        private const val ACTION_CHECK_FIRMWARE = "com.alban.ebike.CHECK_FIRMWARE"
+
+        fun installFirmware(context: Context) {
+            ContextCompat.startForegroundService(context, Intent(context, RideService::class.java)
+                .setAction(ACTION_INSTALL_FIRMWARE).putExtra(EXTRA_VISIBLE, context is android.app.Activity))
+        }
+
+        fun checkFirmware(context: Context) {
+            ContextCompat.startForegroundService(context, Intent(context, RideService::class.java)
+                .setAction(ACTION_CHECK_FIRMWARE).putExtra(EXTRA_VISIBLE, context is android.app.Activity))
+        }
         private const val ACTION_TOGGLE_MODE = "com.alban.ebike.TOGGLE_MODE"
         fun toggleMode(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, RideService::class.java)

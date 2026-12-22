@@ -121,3 +121,18 @@ idf.py -p COM4 flash monitor
 Remplacer `COM4` par le port réellement attribué à la carte. Si l'envoi ne démarre pas : maintenir **BOOT**, brancher l'USB ou appuyer sur **RESET**, relâcher **BOOT**, puis relancer la dernière commande.
 
 Firmware déjà construit : `firmware-esp32/build/ebike_firmware.bin`.
+
+## Mises à jour ESP32 depuis l’application
+
+Depuis la version 0.4.0, le téléphone récupère les firmwares publiés sur GitHub
+et les transmet à l’ESP32 en Bluetooth. Le nom **ESP32**, en haut à gauche,
+clignote lorsqu’une version plus récente est disponible. Un toucher ouvre la
+proposition d’installation, les contrôles d’immobilité et la progression détaillée.
+
+Une **première installation par USB** du bootloader, de la table de partitions
+et du firmware OTA est nécessaire sur les cartes équipées de l’ancien firmware.
+Les installations suivantes alternent entre `ota_0` et `ota_1`.
+Le VAE doit rester immobile et alimenté pendant toute l’opération.
+
+Voir [OTA.md](OTA.md) pour l’installation initiale, la publication des firmwares
+et les vérifications sur banc.

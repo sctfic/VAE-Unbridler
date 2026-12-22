@@ -29,6 +29,7 @@ import com.alban.ebike.model.BleProtocol
 import com.alban.ebike.service.RideService
 import com.alban.ebike.companion.BikeArrivalNotification
 import com.alban.ebike.ui.DashboardScreen
+import com.alban.ebike.firmware.FirmwareUpdateStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -66,9 +67,13 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val rideState by RideStateStore.state.collectAsState()
+            val firmware by FirmwareUpdateStore.state.collectAsState()
             val circumference by settings.circumferenceMm.collectAsState(BleProtocol.defaultCircumferenceMm)
             DashboardScreen(
                 state = rideState,
+                firmware = firmware,
+                onInstallFirmware = { RideService.installFirmware(this) },
+                onCheckFirmware = { RideService.checkFirmware(this) },
                 circumferenceMm = circumference,
                 onAssociate = ::associateBike,
                 onResetRide = { RideStateStore.resetRide() },

@@ -19,6 +19,10 @@ struct RuntimeConfig {
 };
 
 struct TelemetrySnapshot {
+    // Raw edges, including the very first one: speed alone cannot prove immobility.
+    int64_t last_wheel_edge_us = 0;
+    int64_t wheel_task_heartbeat_us = 0;
+    uint32_t wheel_edges = 0;
     bool wheel_moving = false;
     bool simulated_output = false;
     uint32_t wheel_interval_us = 0;

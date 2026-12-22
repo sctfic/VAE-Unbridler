@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.alban.ebike.data.DistanceAltitudeProfile
 import com.alban.ebike.model.RideUiState
+import com.alban.ebike.firmware.FirmwareUpdateUi
 import com.alban.ebike.scene.RouteMetric
 import com.alban.ebike.scene.RouteColors
 import com.alban.ebike.scene.SceneWindow
@@ -44,7 +45,12 @@ private val White = Color(0xFFE9F7FF)
 
 @Composable
 fun DashboardScreen(state: RideUiState, circumferenceMm: Int, onAssociate: () -> Unit,
-    onToggleMode: () -> Unit, onSaveCircumference: (Int) -> Unit, onResetRide: () -> Unit = {}) {
+    onToggleMode: () -> Unit, onSaveCircumference: (Int) -> Unit, onResetRide: () -> Unit = {},
+    firmware: FirmwareUpdateUi = FirmwareUpdateUi(), onInstallFirmware: () -> Unit = {}, onCheckFirmware: () -> Unit = {}) {
+    var firmwareOpen by rememberSaveable { mutableStateOf(false) }
+    val openEsp32: () -> Unit = {
+        if (state.bluetoothReady || firmware.available || firmware.busy) firmwareOpen = true else onAssociate()
+    }
     var settingsOpen by remember { mutableStateOf(false) }
     var resetOpen by remember { mutableStateOf(false) }
     var sourcesOpen by remember { mutableStateOf(false) }
@@ -84,10 +90,7 @@ fun DashboardScreen(state: RideUiState, circumferenceMm: Int, onAssociate: () ->
            Column(Modifier.weight(.4f).fillMaxHeight()) {
             Row(Modifier.fillMaxWidth().height(32.dp).padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = onAssociate, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Text("●  ESP32", color = if (state.bluetoothReady) Cyan else Color.Gray,
-                        fontSize = 11.sp, fontWeight = if (state.bluetoothReady) FontWeight.Bold else FontWeight.Normal)
-                }
+                Esp32UpdateButton(state.bluetoothReady, firmware, openEsp32)
                 TextButton(onClick = { settingsOpen = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
                     Text("ROUE $circumferenceMm", color = Muted, fontSize = 10.sp)
                 }
@@ -138,10 +141,7 @@ fun DashboardScreen(state: RideUiState, circumferenceMm: Int, onAssociate: () ->
          } else {
             Row(Modifier.fillMaxWidth().height(38.dp).padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = onAssociate, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Text("●  ESP32", color = if (state.bluetoothReady) Cyan else Color.Gray,
-                        fontSize = 11.sp, fontWeight = if (state.bluetoothReady) FontWeight.Bold else FontWeight.Normal)
-                }
+                Esp32UpdateButton(state.bluetoothReady, firmware, openEsp32)
                 Text("E-BikeCockpit", color = Muted, fontSize = 9.sp, letterSpacing = 1.5.sp)
                 TextButton(onClick = { settingsOpen = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
                     Text("ROUE $circumferenceMm", color = Muted, fontSize = 10.sp)
@@ -190,7 +190,10 @@ fun DashboardScreen(state: RideUiState, circumferenceMm: Int, onAssociate: () ->
             }
          }
         }
-        if (settingsOpen) WheelSettingsDialog(circumferenceMm, { settingsOpen = false }, onSaveCircumference)
+        if (firmwareOpen || firmware.busy) FirmwareUpdateDialog(firmware, state,
+            onDismiss = { firmwareOpen = false }, onInstall = onInstallFirmware, onCheck = onCheckFirmware,
+            onAssociate = { firmwareOpen = false; onAssociate() })
+        if (settingsOpen && !firmware.busy) WheelSettingsDialog(circumferenceMm, { settingsOpen = false }, onSaveCircumference)
         if (resetOpen) AlertDialog(onDismissRequest = { resetOpen = false },
             title = { Text("Réinitialiser le trajet ?") },
             text = { Text("Le tracé, la distance et le profil d’altitude seront remis à zéro. Les anciens fichiers de trajet seront conservés.") },

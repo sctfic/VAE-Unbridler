@@ -45,6 +45,7 @@ void WheelCapture::begin() {
 void IRAM_ATTR WheelCapture::gpio_isr(void* context) {
     auto* self = static_cast<WheelCapture*>(context);
     const int64_t timestamp_us = esp_timer_get_time();
+    self->telemetry_.record_wheel_edge_from_isr(timestamp_us);
     BaseType_t higher_priority_task_woken = pdFALSE;
     xQueueSendFromISR(self->edge_queue_, &timestamp_us, &higher_priority_task_woken);
     if (higher_priority_task_woken == pdTRUE) {
@@ -58,6 +59,7 @@ void WheelCapture::task_entry(void* context) {
 
 void WheelCapture::task() {
     while (true) {
+        telemetry_.wheel_task_heartbeat(esp_timer_get_time());
         const bool speed_mode = config_.speed_enabled();
         if (!speed_mode && telemetry_.snapshot().simulated_output) {
             // Cancel synthetic deadlines on the real-time core, never from BLE.
